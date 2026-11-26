@@ -192,6 +192,7 @@ class PortActivity : Activity() {
             "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}, ${Build.SUPPORTED_ABIS.firstOrNull()})")
         for (p in GameProfile.entries) {
             gameUris[p] = validateGrant(prefs.getString(p.gameFolderKey, null), wantWrite = false)
+                ?: portHubFolder(p)
         }
         /* Folders the previous version kept as one slot (KEY_SAVES) become both games' folder: that is
          * exactly the behaviour they had, and either card can be repointed afterwards. */
@@ -230,6 +231,7 @@ class PortActivity : Activity() {
         val autoStart = wanted?.takeIf { gameUris[it] != null }
         if (autoStart == null) {
             buildPreGameUi()
+            offerPortHubAccess()
             /* A folder an earlier version remembered (single-slot, before the port ran two games):
              * read it once to find out which game it is and file it under that game's card. */
             val legacy = validateGrant(prefs.getString(KEY_GAME, null), wantWrite = false)
@@ -979,6 +981,44 @@ class PortActivity : Activity() {
     }
 
     /** Drops a stored grant the user has since revoked, instead of failing later mid-boot. */
+    /** PortHub copies each game to Internal storage/PortHub/<game name>. */
+    private fun portHubDir(p: GameProfile): java.io.File =
+        java.io.File(android.os.Environment.getExternalStorageDirectory(), "PortHub/" + p.displayName)
+
+    /** That folder as a file tree, when it exists and All files access allows reading it by path. */
+    private fun portHubFolder(p: GameProfile): Uri? {
+        val dir = portHubDir(p)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !dir.isDirectory) return null
+        if (!android.os.Environment.isExternalStorageManager()) return null
+        diag.line("using PortHub's folder for ${p.displayName}: $dir")
+        return Uri.fromFile(dir)
+    }
+
+    /** Asked for All files access for PortHub's folder; the activity restarts once back with it. */
+    private var askedForPortHubAccess = false
+
+    /** Offers All files access once when PortHub copied a game that has no picked folder yet. */
+    private fun offerPortHubAccess() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || android.os.Environment.isExternalStorageManager()) return
+        if (prefs.getBoolean("porthub_access_declined", false)) return
+        val games = GameProfile.entries.filter { gameUris[it] == null && portHubDir(it).isDirectory }
+        if (games.isEmpty()) return
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Use the game PortHub copied?")
+            .setMessage("PortHub copied " + games.joinToString(" and ") { it.displayName } +
+                " to Internal storage/PortHub. To play it from there without picking a folder, switch on " +
+                "\"All files access\" for this app on the next screen, then come back.")
+            .setPositiveButton("Open settings") { _, _ ->
+                askedForPortHubAccess = true
+                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:$packageName")))
+            }
+            .setNegativeButton("Pick a folder instead") { _, _ ->
+                prefs.edit().putBoolean("porthub_access_declined", true).apply()
+            }
+            .show()
+    }
+
     private fun validateGrant(stored: String?, wantWrite: Boolean): Uri? {
         if (stored == null) return null
         val uri = try {
@@ -1935,6 +1975,13 @@ class PortActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (askedForPortHubAccess) {
+            askedForPortHubAccess = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && android.os.Environment.isExternalStorageManager()) {
+                recreate()
+                return
+            }
+        }
         applyImmersive()
         webView?.let {
             it.resumeTimers()

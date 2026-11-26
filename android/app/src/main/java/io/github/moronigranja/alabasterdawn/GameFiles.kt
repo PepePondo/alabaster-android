@@ -75,6 +75,35 @@ object GameFiles {
 
     const val TAG = "RfPort"
 
+    /**
+     * PortHub: a game folder given by path (a `file://` URI of the folder, read with All files access)
+     * instead of a picked document tree. Its entries' ids are absolute file paths.
+     */
+    fun isFileTree(treeUri: Uri?): Boolean = treeUri?.scheme == ContentResolver.SCHEME_FILE
+
+    /** The tree's stable id: the document id of a picked tree, or `file:<path>` for a file tree. */
+    fun treeId(treeUri: Uri): String =
+        if (isFileTree(treeUri)) "file:" + treeUri.path else DocumentsContract.getTreeDocumentId(treeUri)
+
+    /** Opens an indexed entry of either kind of tree. */
+    fun openEntry(resolver: ContentResolver, treeUri: Uri, docId: String): java.io.InputStream? =
+        if (isFileTree(treeUri)) java.io.FileInputStream(docId)
+        else resolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(treeUri, docId))
+
+    /** [indexTree] for a file tree: the same keys (paths relative to the folder), file paths as ids. */
+    private fun indexFiles(root: java.io.File): GameIndex {
+        val entries = HashMap<String, GameEntry>(4096)
+        var files = 0
+        root.walkTopDown().forEach { f ->
+            if (f == root) return@forEach
+            val rel = f.relativeTo(root).invariantSeparatorsPath
+            if (f.isDirectory) entries[rel] = GameEntry(f.absolutePath, 0L, true)
+            else { entries[rel] = GameEntry(f.absolutePath, f.length(), false); files++ }
+        }
+        Log.i(TAG, "indexed ${entries.size - files} directories / $files files (by path)")
+        return GameIndex(entries, "")
+    }
+
     private val PROJECTION = arrayOf(
         Document.COLUMN_DOCUMENT_ID,
         Document.COLUMN_DISPLAY_NAME,
@@ -87,6 +116,7 @@ object GameFiles {
      * the shipped game) and returns the full index.
      */
     fun indexTree(resolver: ContentResolver, treeUri: Uri): GameIndex {
+        if (isFileTree(treeUri)) return indexFiles(java.io.File(treeUri.path!!))
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         val entries = HashMap<String, GameEntry>(4096)
         val dirs = ArrayList<Pair<String, String>>() // docId to relative path
@@ -139,7 +169,7 @@ object GameFiles {
         val entry = index.find(path) ?: return null
         if (entry.isDir || entry.size <= 0 || entry.size > maxBytes) return null
         return try {
-            resolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(treeUri, entry.docId))
+            openEntry(resolver, treeUri, entry.docId)
                 ?.use { String(it.readBytes(), Charsets.UTF_8) }
         } catch (e: Exception) {
             Log.w(TAG, "cannot read $path", e)
@@ -163,6 +193,10 @@ object GameFiles {
     ): ByteArray? {
         val segments = path.trim('/').split('/').filter { it.isNotEmpty() }
         if (segments.isEmpty()) return null
+        if (isFileTree(treeUri)) {
+            val f = java.io.File(treeUri.path!!, segments.joinToString("/"))
+            return try { if (f.isFile && f.length() <= maxBytes) f.readBytes() else null } catch (e: Exception) { null }
+        }
         var docId = try {
             DocumentsContract.getTreeDocumentId(treeUri)
         } catch (e: Exception) {
@@ -191,6 +225,7 @@ object GameFiles {
     fun existsByPath(resolver: ContentResolver, treeUri: Uri, path: String): Boolean {
         val segments = path.trim('/').split('/').filter { it.isNotEmpty() }
         if (segments.isEmpty()) return false
+        if (isFileTree(treeUri)) return java.io.File(treeUri.path!!, segments.joinToString("/")).exists()
         var docId = try {
             DocumentsContract.getTreeDocumentId(treeUri)
         } catch (e: Exception) {
@@ -206,7 +241,9 @@ object GameFiles {
      * Whether the picked tree's own root document still exists. A deleted folder can leave its
      * persisted grant behind, and a [SafStore] on it then fails on every write instead of saying so.
      */
-    fun treeResolves(resolver: ContentResolver, treeUri: Uri): Boolean = try {
+    fun treeResolves(resolver: ContentResolver, treeUri: Uri): Boolean = if (isFileTree(treeUri)) {
+        java.io.File(treeUri.path!!).isDirectory
+    } else try {
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         resolver.query(
             DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId), PROJECTION, null, null, null
@@ -247,6 +284,7 @@ object GameFiles {
      */
     fun pathOf(treeUri: Uri?): String? {
         if (treeUri == null) return null
+        if (isFileTree(treeUri)) return treeUri.path
         return try {
             val id = DocumentsContract.getTreeDocumentId(treeUri)
             val cut = id.indexOf(':')
@@ -263,6 +301,7 @@ object GameFiles {
      */
     fun displayNameOf(treeUri: Uri?): String? {
         if (treeUri == null) return null
+        if (isFileTree(treeUri)) return treeUri.lastPathSegment
         return try {
             val id = DocumentsContract.getTreeDocumentId(treeUri)
             val cut = id.lastIndexOf('/')

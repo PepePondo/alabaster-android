@@ -41,9 +41,11 @@ android {
 
     defaultConfig {
         applicationId = "io.github.moronigranja.alabasterdawn"
+        // PortHub build: installs next to the original app, and each release updates over the last.
+        applicationIdSuffix = ".porthub"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
+        versionCode = (findProperty("porthubVersionCode") as String?)?.toInt() ?: 20
         versionName = "0.9.0"
     }
 

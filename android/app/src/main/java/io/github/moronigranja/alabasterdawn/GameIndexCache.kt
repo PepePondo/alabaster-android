@@ -31,7 +31,7 @@ object GameIndexCache {
 
     /** The cache file for [treeUri], under the app's own storage (never in the game's folder). */
     private fun file(context: Context, treeUri: Uri): File {
-        val id = DocumentsContract.getTreeDocumentId(treeUri)
+        val id = GameFiles.treeId(treeUri)
         val key = id.map { if (it.isLetterOrDigit()) it else '_' }.joinToString("")
         return File(File(context.filesDir, "index"), "index-$key.txt")
     }
@@ -76,7 +76,7 @@ object GameIndexCache {
         val index =
             if (!cache.isFile || !GameFiles.treeResolves(context.contentResolver, treeUri)) null
             else try {
-                decode(cache.readText(), DocumentsContract.getTreeDocumentId(treeUri), version)
+                decode(cache.readText(), GameFiles.treeId(treeUri), version)
             } catch (e: Exception) {
                 Log.w(TAG, "cannot read the index cache", e)
                 null
@@ -90,7 +90,7 @@ object GameIndexCache {
         try {
             val cache = file(context, treeUri)
             cache.parentFile?.mkdirs()
-            cache.writeText(encode(index, DocumentsContract.getTreeDocumentId(treeUri), version))
+            cache.writeText(encode(index, GameFiles.treeId(treeUri), version))
         } catch (e: Exception) {
             Log.w(TAG, "cannot write the index cache", e)
         }

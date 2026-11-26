@@ -471,8 +471,7 @@ class FsBridge(
         val entry = gameIndex.findGamePath(path) ?: return null
         if (entry.isDir) return null
         return try {
-            val uri = DocumentsContract.buildDocumentUriUsingTree(gameTreeUri, entry.docId)
-            resolver.openInputStream(uri)?.use { String(it.readBytes(), Charsets.UTF_8) }
+            GameFiles.openEntry(resolver, gameTreeUri, entry.docId)?.use { String(it.readBytes(), Charsets.UTF_8) }
         } catch (e: Exception) {
             Log.e(TAG, "cannot read game file $path", e)
             null

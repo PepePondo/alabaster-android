@@ -378,7 +378,7 @@ class GameAssetHandler(
     }
 
     private fun read(entry: GameEntry): ByteArray? = try {
-        resolver.openInputStream(documentUri(entry.docId))?.use { it.readBytes() }
+        GameFiles.openEntry(resolver, treeUri, entry.docId)?.use { it.readBytes() }
     } catch (e: Exception) {
         Log.e(TAG, "cannot read game document ${entry.docId}", e)
         null

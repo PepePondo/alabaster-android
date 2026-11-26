@@ -3,6 +3,8 @@
 
     <!-- The on-device download of the community Spanish translation pack (CrossCode-Esp). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- PortHub: read the game from Internal storage/PortHub/<game> by path -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <application
         android:label="@string/app_name"

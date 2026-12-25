@@ -44,6 +44,21 @@
         } catch (e) { /* nothing left to do */ }
     }
 
+    /* Reading a canvas back from the GPU is off by one or two on some phones (Adreno 650: alpha 1 for
+     * an empty pixel). The game measures its fonts with "alpha != 0", so in hall-fetica-small the first
+     * two letters ran together and every small text came out one letter late ("Dbshp" for "Cargo").
+     * Almost empty and almost solid are put back to empty and solid. */
+    (function () {
+        var read = CanvasRenderingContext2D.prototype.getImageData;
+        CanvasRenderingContext2D.prototype.getImageData = function () {
+            var image = read.apply(this, arguments), d = image.data;
+            for (var i = 3; i < d.length; i += 4) {
+                if (d[i] < 4) d[i] = 0; else if (d[i] > 251) d[i] = 255;
+            }
+            return image;
+        };
+    })();
+
     /* Every bridge call is guarded: a failure must never reach page code as an exception, or it would
      * look like a game crash. */
     function call(fn, fallback) {
